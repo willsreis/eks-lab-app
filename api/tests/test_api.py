@@ -1,4 +1,9 @@
+import os
+import subprocess
+import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -119,3 +124,39 @@ def test_counter_resets_on_restart(monkeypatch):
     for _ in range(2):
         with TestClient(app) as restarted:
             assert restarted.get("/api/info").json()["requests"] == 1
+
+
+def test_request_exported_as_otlp_trace():
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+    received = []
+
+    class Collector(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.path, ExportTraceServiceRequest.FromString(body)))
+            self.send_response(200)
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Collector) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            # Start a fresh API process so the SDK reads the test endpoint at startup.
+            env = {**os.environ, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{server.server_port}"}
+            env.pop("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", None)
+            subprocess.run(
+                [sys.executable, "-c", "from fastapi.testclient import TestClient; "
+                 "from app.main import app; assert TestClient(app).get('/health').status_code == 200"],
+                env=env, check=True, timeout=20,
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+    assert any(
+        path == "/v1/traces"
+        and any(attr.key == "service.name" and attr.value.string_value == "eks-debug-api"
+                for attr in resource.resource.attributes)
+        and any(span.name == "GET /health" for scope in resource.scope_spans for span in scope.spans)
+        for path, request in received for resource in request.resource_spans
+    )

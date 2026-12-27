@@ -1,24 +1,7 @@
-# GitOps e OpenTelemetry no eks-lab-app
+# Entrega no EKS e traces da API
 
-Este documento descreve as melhorias implementadas na branch `feat/2712` para instrumentação de observabilidade (OpenTelemetry) e entrega contínua declarativa (GitOps com ArgoCD).
+O workflow de publicação usa os digests retornados pelo ECR. No environment `dev`, `EKS_DEPLOY_MODE=direct` (padrão) aplica o resultado no cluster e executa o smoke test. Com `gitops`, o mesmo workflow grava os seis recursos em `gitops-dev:rendered/resources.yaml`. O Argo CD é responsável pela aplicação. Ambos os modos exigem `deploy=true` e `EKS_DEPLOY_ENABLED=true` para promover uma versão.
 
-## 1. Instrumentação OpenTelemetry
+Para migrar, aguarde o término dos deploys diretos, selecione `gitops` e execute a primeira promoção a partir de `main`. O token do workflow precisa poder escrever em `gitops-dev`. Confira os digests no commit e então aplique `k8s/gitops/application.yaml` no cluster com Argo CD instalado e acesso de leitura ao repositório. O namespace `lab-dev` deve existir. Confira `Synced` e `Healthy` na Application. Para voltar ao modo direto, remova a Application com exclusão não cascata antes de mudar a variável. O script local que aplica o overlay de exemplo destina-se a clusters de laboratório separados.
 
-A API em FastAPI foi instrumentada usando o SDK oficial do OpenTelemetry:
-- **Dependências adicionadas** (`api/requirements.txt`):
-  - `opentelemetry-api`
-  - `opentelemetry-sdk`
-  - `opentelemetry-instrumentation-fastapi`
-  - `opentelemetry-exporter-otlp-proto-http`
-- **Configuração (`api/app/main.py`)**:
-  - Inicialização automática do `TracerProvider` com o nome de serviço `eks-debug-api`.
-  - Envio opcional de traces via OTLP (`OTEL_EXPORTER_OTLP_ENDPOINT`) para o coletor central (Grafana Alloy / OTel Collector).
-
-## 2. GitOps com ArgoCD
-
-Foi adicionado um manifesto de aplicação ArgoCD em `k8s/gitops/application.yaml`.
-- **Repositório Alvo**: `https://github.com/willsreis/eks-lab-app.git`
-- **Branch/Revisão**: `feat/2712`
-- **Caminho Kustomize**: `k8s/overlays/dev`
-- **Namespace de Destino**: `lab-dev`
-- **Política de Sincronização**: Automatizada com `prune` e `selfHeal` habilitados.
+Para exportar traces, defina `OTEL_EXPORTER_OTLP_ENDPOINT` no environment `dev` com a URL base HTTP(S) do coletor acessível pelos pods, sem o sufixo `/v1/traces`. Promova uma versão para atualizar o Deployment. O SDK acrescenta o caminho OTLP de traces. Sem endpoint configurado, a instrumentação fica desativada. Para conferir a entrega, faça uma requisição a `/api/info` e procure o serviço `eks-debug-api` no Tempo pelo Grafana.

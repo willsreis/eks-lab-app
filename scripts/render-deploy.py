@@ -1,11 +1,13 @@
 """Render namespaced application resources using Kustomize and immutable images."""
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -18,7 +20,7 @@ def image_parts(image):
     return image.split("@", 1)
 
 
-def render(frontend_image, api_image):
+def render(frontend_image, api_image, otlp_endpoint=None):
     images = []
     for name, image in [("frontend", frontend_image), ("api", api_image)]:
         repository, digest = image_parts(image)
@@ -42,6 +44,12 @@ def render(frontend_image, api_image):
         actual_image = deployments[name]["spec"]["template"]["spec"]["containers"][0]["image"]
         if actual_image != image:
             raise ValueError(f"Kustomize did not set the expected {name} digest: {actual_image}")
+    if otlp_endpoint:
+        url = urlsplit(otlp_endpoint)
+        if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
+            raise ValueError("Expected an HTTP(S) collector base URL")
+        container = deployments["api"]["spec"]["template"]["spec"]["containers"][0]
+        container["env"].append({"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": otlp_endpoint})
     return yaml.safe_dump_all(resources, sort_keys=False)
 
 
@@ -51,6 +59,6 @@ if __name__ == "__main__":
     parser.add_argument("--api-image", required=True)
     args = parser.parse_args()
     try:
-        sys.stdout.write(render(args.frontend_image, args.api_image))
+        sys.stdout.write(render(args.frontend_image, args.api_image, os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")))
     except (ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"{exc}\n")

@@ -10,8 +10,8 @@ spec:
   project: default
   source:
     repoURL: https://github.com/willsreis/eks-lab-app.git
-    targetRevision: feat/2712
-    path: k8s/overlays/dev
+    targetRevision: gitops-dev
+    path: rendered
   destination:
     server: https://kubernetes.default.svc
     namespace: lab-dev
@@ -19,5 +19,3 @@ spec:
     automated:
       prune: true
       selfHeal: true
-    syncOptions:
-      - CreateNamespace=true

@@ -16,6 +16,25 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+# Setup OpenTelemetry Tracer if OTLP endpoint is provided
+try:
+    resource = Resource.create(attributes={"service.name": "eks-debug-api"})
+    provider = TracerProvider(resource=resource)
+    otlp_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    if otlp_endpoint:
+        exporter = OTLPSpanExporter(endpoint=f"{otlp_endpoint}/v1/traces")
+        provider.add_span_processor(BatchSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+except Exception:
+    pass
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -35,6 +54,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="EKS Debug Lab API", version="1.0.0", lifespan=lifespan)
+FastAPIInstrumentor.instrument_app(app)
 CACHE_KEY = "eks-debug-lab:cache-counter"
 
 

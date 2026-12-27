@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eks-lab-app-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: eks-lab-app
+    app.kubernetes.io/part-of: platform-engineering
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/willsreis/eks-lab-app.git
+    targetRevision: feat/2712
+    path: k8s/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lab-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
